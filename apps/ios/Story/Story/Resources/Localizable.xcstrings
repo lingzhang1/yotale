@@ -158,6 +158,17 @@
         }
       }
     },
+    "%lld new since the last film" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次影片后新增 %lld 个瞬间"
+          }
+        }
+      }
+    },
     "%lld videos" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -193,6 +204,17 @@
         }
       }
     },
+    "+ Add from Library" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "+ 从相册添加"
+          }
+        }
+      }
+    },
     "Access until" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -222,6 +244,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "剩余 AI 拍摄建议"
+          }
+        }
+      }
+    },
+    "Add from Library" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从相册添加"
           }
         }
       }
@@ -284,6 +317,39 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "通过 Google 继续"
+          }
+        }
+      }
+    },
+    "Last made %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次制作于 %@"
+          }
+        }
+      }
+    },
+    "Make film" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "制作影片"
+          }
+        }
+      }
+    },
+    "Making it now uses the %lld Moments analyzed so far" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "现在制作会先用已分析的 %lld 个瞬间"
           }
         }
       }
@@ -576,6 +642,17 @@
         }
       }
     },
+    "Update film" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新影片"
+          }
+        }
+      }
+    },
     "Upgrade to keep creating. Your current version is saved." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -583,6 +660,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "升级以继续创作。当前版本已保存。"
+          }
+        }
+      }
+    },
+    "View previous film →" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看上一版 →"
+          }
+        }
+      }
+    },
+    "Watch film" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看影片"
           }
         }
       }
@@ -671,6 +770,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你的 AI 导演，帮你拍摄、创作并打磨精美的视频故事。"
+          }
+        }
+      }
+    },
+    "Your Moments changed since the last film" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "瞬间有变动，可以更新影片"
           }
         }
       }
