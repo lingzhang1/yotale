@@ -11653,6 +11653,61 @@
           }
         }
       }
+    },
+    "Your YoTale Plus ended on %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的 YoTale Plus 会员已于 %@ 结束。"
+          }
+        }
+      }
+    },
+    "Your YoTale Plus has ended." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的 YoTale Plus 会员已结束。"
+          }
+        }
+      }
+    },
+    "Subscribe again to create and edit videos. Your videos stay yours." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新订阅即可继续创作和编辑视频。你的视频仍归你所有。"
+          }
+        }
+      }
+    },
+    "Your free trial has ended." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的免费试用已结束。"
+          }
+        }
+      }
+    },
+    "Subscribe to keep creating and editing videos. Your videos stay yours." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "订阅即可继续创作和编辑视频。你的视频仍归你所有。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

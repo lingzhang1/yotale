@@ -309,4 +309,21 @@ final class LegalLinksTests: XCTestCase {
         XCTAssertEqual(LegalLinks.privacyPolicy(for: .zhHans), LegalLinks.privacyPolicyChinese)
         XCTAssertEqual(LegalLinks.termsOfUse.host, "www.apple.com")
     }
+
+    // TestFlight production 2026-11-28: after cancelling, the paywall showed only the offer. The status flags drive the
+    // "Your YoTale Plus ended" / "Your free trial has ended" line.
+    func testLapsedPlusAndExpiredTrialFlags() throws {
+        let lapsed = try ent(#""billing_mode":"enforce","enforced":true,"plan":"plus","status":"plus_expired","unlimited":false,"capabilities":{"video_generation":"metered","subscription":{"status":"expired","ends_at":1800000000}}"#)
+        XCTAssertTrue(lapsed.isLapsedPlus)
+        XCTAssertFalse(lapsed.showsAllowances, "a lapsed Plus account has no free starter left")
+        XCTAssertEqual(lapsed.subscriptionEndsAt, Date(timeIntervalSince1970: 1_800_000_000))
+        let active = try ent(#""billing_mode":"enforce","enforced":true,"plan":"plus","status":"plus_active","unlimited":true,"capabilities":{"video_generation":"unlimited","subscription":{"status":"active","ends_at":4000000000}}"#)
+        XCTAssertFalse(active.isLapsedPlus)
+        let trial = try ent(#""billing_mode":"enforce","enforced":true,"plan":"free_starter","status":"free_starter","unlimited":false,"trial":{"state":"expired"},"videos":{"total":2,"used":1,"reserved":0,"remaining":1}"#)
+        XCTAssertTrue(trial.isTrialExpired)
+        XCTAssertFalse(trial.isLapsedPlus)
+        let fresh = try ent(#""billing_mode":"enforce","enforced":true,"plan":"free_starter","status":"free_starter","unlimited":false,"trial":{"state":"not_started"},"videos":{"total":2,"used":0,"reserved":0,"remaining":2}"#)
+        XCTAssertFalse(fresh.isTrialExpired)
+        XCTAssertTrue(fresh.showsAllowances)
+    }
 }

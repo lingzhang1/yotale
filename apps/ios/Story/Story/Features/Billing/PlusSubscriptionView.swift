@@ -85,6 +85,27 @@ struct PlusSubscriptionView: View {
     }
 
     @ViewBuilder private var offerSections: some View {
+        // Current status first, so a lapsed subscriber or an ended trial sees WHY they are on the paywall (TestFlight
+        // production 2026-11-28: after cancelling, the screen showed only the offer and no limitation).
+        if billing.entitlement?.enforced == true, let ent = billing.entitlement {
+            if ent.isLapsedPlus {
+                Section {
+                    if let end = ent.subscriptionEndsAt {
+                        Text(L10n.t("Your YoTale Plus ended on \(end.formatted(date: .abbreviated, time: .omitted)).")).font(StoryTheme.body(15))
+                    } else {
+                        Text("Your YoTale Plus has ended.").font(StoryTheme.body(15))
+                    }
+                    Text("Subscribe again to create and edit videos. Your videos stay yours.")
+                        .font(StoryTheme.body(13)).foregroundStyle(.secondary)
+                }
+            } else if ent.isTrialExpired {
+                Section {
+                    Text("Your free trial has ended.").font(StoryTheme.body(15))
+                    Text("Subscribe to keep creating and editing videos. Your videos stay yours.")
+                        .font(StoryTheme.body(13)).foregroundStyle(.secondary)
+                }
+            }
+        }
         Section {
             benefitRow("camera.viewfinder", L10n.t("AI shooting guidance"))
             benefitRow("film.stack", L10n.t("Beautiful Highlights and Full Stories"))
