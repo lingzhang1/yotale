@@ -80,6 +80,14 @@ struct BillingEntitlement: Decodable, Equatable {
         return s == "active" || s == "grace"
     }
     var isGrace: Bool { status == "plus_grace" || capabilities?.subscription?.status == "grace" }
+    /// A Plus subscription that ended (cancelled or not renewed). Such an account has NO free starter left: the server
+    /// answers new videos with subscription_required, so the paywall must say so instead of showing a bare offer.
+    var isLapsedPlus: Bool {
+        guard !isPlus else { return false }
+        return (plan == "plus" && status == "plus_expired") || capabilities?.subscription?.status == "expired"
+    }
+    /// A Free starter whose 14-day trial clock has run out.
+    var isTrialExpired: Bool { plan == "free_starter" && trial?.state == "expired" }
     var isUnlimited: Bool {
         unlimited == true || plan == "beta_grandfathered" || capabilities?.videoGeneration == "unlimited" || isPlus
     }
