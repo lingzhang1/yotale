@@ -343,6 +343,17 @@
         }
       }
     },
+    "Making it now uses the %lld Moments analyzed so far" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "现在制作会先用已分析的 %lld 个瞬间"
+          }
+        }
+      }
+    },
     "Or use your email" : {
       "extractionState" : "manual",
       "localizations" : {

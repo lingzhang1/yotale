@@ -137,6 +137,14 @@ struct StoryHomeView: View {
                         momentIds: Set(story.moments.map(\.id)),
                         fallback: ctaStatusLine(latest: latest, readiness: readiness),
                         foreground: readiness.isPlannable ? StoryTheme.cream.opacity(0.4) : StoryTheme.textMuted)
+                    // Making a film while analysis is still running is allowed; say what it will use so the
+                    // person can choose between now and waiting.
+                    if case .pendingAnalysis(let ready, _) = readiness, ready > 0,
+                       cta.primary == .create(enabled: true) || cta.primary == .updateFilm(enabled: true) {
+                        Text(L10n.t("Making it now uses the \(ready) Moments analyzed so far"))
+                            .font(StoryTheme.body(11)).foregroundStyle(StoryTheme.textMuted)
+                            .multilineTextAlignment(.center)
+                    }
                     if let previous = cta.previousOutputId {
                         Button {
                             reopenOutput = story.generatedOutputs.first { $0.id == previous }

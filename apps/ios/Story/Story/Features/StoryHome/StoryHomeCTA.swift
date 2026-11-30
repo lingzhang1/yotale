@@ -92,7 +92,10 @@ struct StoryHomeCTAButton: View {
                 Text(LocalizedStringKey(spec.title)).lineLimit(1).minimumScaleFactor(0.8)
             }
             .font(StoryTheme.body(15, prominent ? .semibold : .medium))
-            .frame(maxWidth: .infinity).padding(.vertical, 16)
+            // The secondary keeps its natural width so its label never collapses to an icon (device 2026-11-30:
+            // "继续拍摄" was squeezed to a bare camera); the primary takes the rest of the row.
+            .padding(.horizontal, prominent ? 0 : 20)
+            .frame(maxWidth: prominent ? .infinity : nil).padding(.vertical, 16)
             .foregroundStyle(foreground)
             .background(prominent && spec.enabled ? StoryTheme.cream : Color.clear, in: Capsule())
             .overlay(Capsule().stroke(StoryTheme.cream.opacity(outlineOpacity), lineWidth: 1))
@@ -100,7 +103,7 @@ struct StoryHomeCTAButton: View {
         }
         .buttonStyle(.plain)
         .disabled(!spec.enabled)
-        .layoutPriority(prominent ? 1 : 0)
+        .fixedSize(horizontal: !prominent, vertical: false)
     }
 
     private var foreground: Color {
