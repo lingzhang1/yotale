@@ -115,36 +115,47 @@ struct StoryHomeView: View {
                 .buttonStyle(.plain)
                 .padding(.top, 16)
 
-                // Primary cream pill + quiet secondary text (Figma hierarchy)
-                VStack(spacing: 14) {
-                    if story.status == .active {
-                        StoryPrimaryButton(title: "Shoot a moment") { showCapture = true }
-                    }
-                    // R-c Batch C: readiness-gated real Create. Plannable iff >=1 Moment has BOTH a resolvable
-                    // local file AND a completed MomentUnderstanding (same rule as EditPlanRequestBuilder).
-                    let readiness = StoryCreationReadiness.evaluate(story: story, context: context)
-                    VStack(spacing: 4) {
-                        Button { startCreateOrOpen() } label: {
-                            Text("Create my Story").font(StoryTheme.body(14))
-                                .foregroundStyle(readiness.isPlannable ? StoryTheme.cream.opacity(0.7) : StoryTheme.cream.opacity(0.2))
-                                .frame(maxWidth: .infinity)
+                // CTA row: the primary action follows the Story's state (StoryHomeCTA). R-c Batch C readiness:
+                // plannable iff >=1 Moment has BOTH a resolvable local file AND a completed MomentUnderstanding.
+                let readiness = StoryCreationReadiness.evaluate(story: story, context: context)
+                let latest = StoryHomeCTA.latestFilm(
+                    outputs: story.generatedOutputs,
+                    momentAddedDates: story.moments.map(\.createdAt),
+                    isStale: { StoryCreationCoordinator.isOutputStale(output: $0, story: story) },
+                    fileExists: { RenderOutputStore.shared.exists(relative: $0) })
+                let cta = StoryHomeCTA.plan(isActive: story.status == .active, momentCount: story.moments.count,
+                                            isPlannable: readiness.isPlannable, latest: latest)
+                VStack(spacing: 10) {
+                    HStack(spacing: 10) {
+                        if let secondary = cta.secondary {
+                            StoryHomeCTAButton(spec: ctaSpec(secondary), prominent: false) { perform(secondary) }
                         }
-                        .disabled(!readiness.isPlannable)
-                        .accessibilityHint(readiness.isPlannable ? "" : readiness.copy)
-                        // Honest status line — never a generic "coming later".
-                        AUProgressStatusView(
-                            momentIds: Set(story.moments.map(\.id)),
-                            fallback: readiness.copy,
-                            foreground: readiness.isPlannable ? StoryTheme.cream.opacity(0.3) : StoryTheme.textMuted)
+                        StoryHomeCTAButton(spec: ctaSpec(cta.primary), prominent: true) { perform(cta.primary) }
+                    }
+                    // Honest status line — never a generic "coming later". Analysis progress wins when there is any.
+                    AUProgressStatusView(
+                        momentIds: Set(story.moments.map(\.id)),
+                        fallback: ctaStatusLine(latest: latest, readiness: readiness),
+                        foreground: readiness.isPlannable ? StoryTheme.cream.opacity(0.4) : StoryTheme.textMuted)
+                    if let previous = cta.previousOutputId {
+                        Button {
+                            reopenOutput = story.generatedOutputs.first { $0.id == previous }
+                        } label: {
+                            Text("View previous film →").font(StoryTheme.body(12))
+                                .foregroundStyle(StoryTheme.cream.opacity(0.6))
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
                 .padding(.top, 20)
 
-                Button { showAddMoments = true } label: {
-                    Text("+ Add Moments")
-                        .font(StoryTheme.body(14)).foregroundStyle(StoryTheme.gold)
+                if cta.showsAddLink {
+                    Button { showAddMoments = true } label: {
+                        Text("+ Add from Library")
+                            .font(StoryTheme.body(14)).foregroundStyle(StoryTheme.gold)
+                    }
+                    .padding(.top, 16)
                 }
-                .padding(.top, 16)
 
                 Divider().overlay(StoryTheme.cream.opacity(0.06)).padding(.top, 24)
 
@@ -398,18 +409,47 @@ struct StoryHomeView: View {
     /// grid kept resting). If a good, non-stale output whose file is on disk already exists, push the Result
     /// directly; otherwise push the create-flow host (which auto-starts duration + Customize + music; the
     /// "Here's what I'm working with" grid is never a resting page).
-    private func startCreateOrOpen() {
-        let decision = ReopenDecision.decide(
-            outputs: story.generatedOutputs,
-            isStale: { StoryCreationCoordinator.isOutputStale(output: $0, story: story) },
-            fileExists: { RenderOutputStore.shared.exists(relative: $0) })
-        switch decision {
-        case .showResult(let outputId):
-            reopenOutput = story.generatedOutputs.first { $0.id == outputId }
-        case .create:
+    private func ctaSpec(_ action: StoryHomeCTA.Action) -> StoryHomeCTAButton.Spec {
+        switch action {
+        case .shoot:
+            let first = story.moments.isEmpty
+            return .init(title: first ? "Shoot a moment" : "Keep shooting", systemImage: "camera", enabled: true)
+        case .addFromLibrary:
+            return .init(title: "Add from Library", systemImage: "photo.on.rectangle", enabled: true)
+        case .create(let enabled):
+            return .init(title: "Make film", systemImage: "film", enabled: enabled)
+        case .viewFilm:
+            return .init(title: "Watch film", systemImage: "play.fill", enabled: true)
+        case .updateFilm(let enabled):
+            return .init(title: "Update film", systemImage: "arrow.triangle.2.circlepath", enabled: enabled)
+        }
+    }
+
+    private func perform(_ action: StoryHomeCTA.Action) {
+        switch action {
+        case .shoot: showCapture = true
+        case .addFromLibrary: showAddMoments = true
+        case .create, .updateFilm:
             recreateParent = nil   // fresh original create (not a Create-Another-Version)
             showPreview = true
+        case .viewFilm(let id):
+            reopenOutput = story.generatedOutputs.first { $0.id == id }
         }
+    }
+
+    /// The line under the CTA row when the analysis queue has nothing to report.
+    private func ctaStatusLine(latest: StoryHomeCTA.LatestFilm?, readiness: StoryCreationReadiness) -> String {
+        guard let latest, let film = story.generatedOutputs.first(where: { $0.id == latest.outputId }) else {
+            return readiness.copy
+        }
+        if latest.isCurrent {
+            let date = film.createdAt.formatted(.dateTime.month().day().locale(L10n.locale))
+            return L10n.t("Last made \(date)")
+        }
+        let added = StoryHomeCTA.newMomentCount(filmCreatedAt: film.createdAt,
+                                                momentAddedDates: story.moments.map(\.createdAt))
+        return added > 0 ? L10n.t("\(added) new since the last film")
+                         : L10n.t("Your Moments changed since the last film")
     }
 
     private func loadCoverage() async {
