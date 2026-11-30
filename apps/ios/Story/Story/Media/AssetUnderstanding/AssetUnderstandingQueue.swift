@@ -262,6 +262,26 @@ final class AssetUnderstandingQueue {
         }
     }
 
+    /// Make jobs parked by a billing 402 eligible NOW (called when the account becomes unlimited, e.g. right after a
+    /// purchase), instead of leaving them until the next UTC day. Returns how many. Does not drain; the caller does.
+    @discardableResult
+    func resumeBillingParked() -> Int {
+        let now = Date()
+        let pending = (try? context.fetch(FetchDescriptor<AssetUnderstandingJobModel>(
+            predicate: #Predicate { $0.stateRaw == "pending" }
+        ))) ?? []
+        var n = 0
+        for job in pending where (job.lastError ?? "").hasPrefix(AUMarker.billingPrefix) {
+            job.nextEligibleAt = now
+            job.lastError = nil
+            job.updatedAt = now
+            n += 1
+        }
+        if n > 0 { try? context.save() }
+        AUDiag.record("billing resume jobs=\(n)")
+        return n
+    }
+
     /// Reset jobs that exhausted their bounded retries (parked ~24h out) so a user-initiated Retry runs them now.
     /// Returns how many were reset. Does not drain; the caller does.
     @discardableResult

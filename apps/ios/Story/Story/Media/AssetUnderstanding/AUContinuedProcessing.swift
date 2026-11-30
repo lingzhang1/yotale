@@ -159,7 +159,7 @@ enum AUContinuedProcessing {
                 lastApp = app
             }
             switch snap.state {
-            case .idle, .complete, .waitingForNetwork, .waitingToSignIn, .usageLimit, .retryRequired:
+            case .idle, .complete, .waitingForNetwork, .waitingToSignIn, .usageLimit, .subscribeToContinue, .retryRequired:
                 complete(snap.state == .complete || snap.state == .idle, "end_state=\(snap.state) done=\(snap.done)/\(snap.total)")
                 return
             case .analyzing, .waitingToContinue, .retryingSoon:

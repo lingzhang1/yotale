@@ -121,6 +121,11 @@ struct StoryApp: App {
                     AssetUnderstandingQueue.sharedIsOnline = { NetworkReachability.shared.isSatisfied }
                     AUDiag.printAtLaunch()   // the previous run's AU/background-task events, incl. how it ended
                     AUDiag.record("launch app=\(AssetUnderstandingQueue.backgroundState())")
+                    // A purchase lifts the Free starter's Moment limit: run the analysis it had refused now.
+                    BillingStore.onBecameUnlimited = {
+                        let q = AssetUnderstandingQueue(context: container.mainContext)
+                        if q.resumeBillingParked() > 0 { Task { await q.drain() } }
+                    }
                     NetworkReachability.shared.onBecameSatisfied = {
                         let q = AssetUnderstandingQueue(context: container.mainContext)
                         Task { await q.drain() }
