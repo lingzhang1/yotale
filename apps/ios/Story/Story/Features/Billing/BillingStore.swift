@@ -32,6 +32,8 @@ final class BillingStore {
         case ownedByAnotherAccount  // this Apple ID's Plus belongs to a different YoTale account (403 token mismatch / 409 bound)
     }
 
+    /// Called once when a server read shows the account newly unlimited (purchase, restore, renewal). Set by StoryApp.
+    static var onBecameUnlimited: @MainActor () -> Void = { }
     private(set) var entitlement: BillingEntitlement?
     private(set) var product: Product?
     private(set) var phase: Phase = .idle
@@ -108,8 +110,12 @@ final class BillingStore {
     private func reloadEntitlement() async -> Bool {
         do {
             let e = try await service.entitlement()
+            let wasUnlimited = entitlement?.isUnlimited == true
             entitlement = e
             entitlementLoadFailed = false
+            // Work the server refused for billing (Moment analysis parked on a 402) can run as soon as the account
+            // becomes unlimited; the app wires this to the AU queue.
+            if e.isUnlimited && !wasUnlimited { Self.onBecameUnlimited() }
             if e.isPlus {
                 verifying = false
                 clearFailureNotice()

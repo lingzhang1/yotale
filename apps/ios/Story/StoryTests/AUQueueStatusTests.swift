@@ -62,6 +62,27 @@ final class AUQueueStatusTests: XCTestCase {
         XCTAssertEqual(snap([j]).state, .usageLimit)
     }
 
+    func testBillingRefusalMeansSubscribeNotWait() {
+        // A 402 (Free starter used up) is not cleared by a day passing, so it must not read as "resumes tomorrow"
+        // or "continues when YoTale is open", even once its park time has passed.
+        let parked = AUJobFacts(momentId: id(), state: .pending, attempts: 0,
+                                nextEligibleAt: now.addingTimeInterval(3 * 3600),
+                                lastError: "quota_exhausted:billing_moment_limit")
+        let due = AUJobFacts(momentId: id(), state: .pending, attempts: 0,
+                             nextEligibleAt: now.addingTimeInterval(-60),
+                             lastError: "quota_exhausted:billing_moment_limit")
+        let s = snap([AUJobFacts(momentId: id(), state: .complete), parked, due])
+        XCTAssertEqual(s.state, .subscribeToContinue)
+        XCTAssertTrue(AUQueueStatusMapper.line(s)!.contains("subscribe to analyze the rest"))
+    }
+
+    func testNonBillingQuotaStaysUsageLimit() {
+        let j = AUJobFacts(momentId: id(), state: .pending, attempts: 0,
+                           nextEligibleAt: now.addingTimeInterval(3 * 3600),
+                           lastError: "quota_exhausted:monthly_usd")
+        XCTAssertEqual(snap([j]).state, .usageLimit)
+    }
+
     func testBackoffIsRetryingSoon() {
         let j = AUJobFacts(momentId: id(), state: .pending, attempts: 1, nextEligibleAt: now.addingTimeInterval(20))
         XCTAssertEqual(snap([j]).state, .retryingSoon)

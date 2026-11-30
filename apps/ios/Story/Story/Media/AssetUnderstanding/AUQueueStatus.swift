@@ -21,6 +21,9 @@ enum AUMarker {
     static let offline = "offline"
     /// An allowance is spent (daily gens / monthly USD / global breaker) — see the queue's quota branch.
     static let quotaPrefix = "quota_exhausted"
+    /// The 402 sub-case of `quotaPrefix`: the account's plan has no new-Moment analysis left (Free starter used up,
+    /// lapsed Plus). A day does not clear it; a purchase does (`AssetUnderstandingQueue.resumeBillingParked`).
+    static let billingPrefix = "quota_exhausted:billing_"
 }
 
 // MARK: - Failure classification (pure)
@@ -108,6 +111,8 @@ struct AUQueueSnapshot: Equatable {
         case waitingToSignIn
         /// An allowance is spent; resumes at the next UTC day.
         case usageLimit
+        /// The plan has no Moment analysis left (Free starter used up or Plus lapsed): resumes after subscribing.
+        case subscribeToContinue
         /// Only jobs that exhausted their bounded retries remain — needs a manual retry.
         case retryRequired
     }
@@ -166,7 +171,7 @@ enum AUQueueStatusMapper {
             if isParkedForRetry(j, now: now) { parked += 1; continue }
             present.insert(category(of: j, isOnline: isOnline, isDraining: isDraining, now: now))
         }
-        let order: [Category] = [.analyzing, .network, .signIn, .waiting, .retrying, .limit]
+        let order: [Category] = [.analyzing, .network, .signIn, .subscribe, .waiting, .retrying, .limit]
         let state: AUQueueSnapshot.State
         if let first = order.first(where: { present.contains($0) }) {
             switch first {
@@ -176,6 +181,7 @@ enum AUQueueStatusMapper {
             case .waiting:   state = .waitingToContinue
             case .retrying:  state = .retryingSoon
             case .limit:     state = .usageLimit
+            case .subscribe: state = .subscribeToContinue
             }
         } else {
             state = .retryRequired                              // only parked-for-retry jobs remain
@@ -183,11 +189,14 @@ enum AUQueueStatusMapper {
         return AUQueueSnapshot(total: total, done: done, state: state, parkedForRetry: parked)
     }
 
-    private enum Category: Hashable { case analyzing, network, signIn, waiting, retrying, limit }
+    private enum Category: Hashable { case analyzing, network, signIn, subscribe, waiting, retrying, limit }
 
     private static func category(of j: AUJobFacts, isOnline: Bool, isDraining: Bool, now: Date) -> Category {
         let err = j.lastError ?? ""
         if j.state == .running { return .analyzing }
+        // A billing 402 is not cleared by waiting (prod TestFlight 2026-11-28: 228 refusals over two days read as
+        // "continues when YoTale is open"); only a subscription clears it.
+        if err.hasPrefix(AUMarker.billingPrefix) { return .subscribe }
         if err.hasPrefix(AUMarker.quotaPrefix), j.nextEligibleAt > now { return .limit }
         if err.hasPrefix(AUMarker.authRequired) { return .signIn }
         if !isOnline { return .network }                          // the live path, not a stale marker
@@ -219,6 +228,8 @@ enum AUQueueStatusMapper {
             out = L10n.t("\(progress) analyzed · sign in to continue")
         case .usageLimit:
             out = L10n.t("\(progress) analyzed · paused, daily limit reached — resumes tomorrow")
+        case .subscribeToContinue:
+            out = L10n.t("\(progress) analyzed · free limit reached — subscribe to analyze the rest")
         case .retryRequired:
             let n = max(1, s.parkedForRetry)
             return L10n.t("\(n) moments couldn't be analyzed")

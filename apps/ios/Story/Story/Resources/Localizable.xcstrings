@@ -759,6 +759,17 @@
         }
       }
     },
+    "%@ analyzed · free limit reached — subscribe to analyze the rest" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已分析 %@ · 免费额度已用完，订阅后继续分析"
+          }
+        }
+      }
+    },
     "%@ analyzed · paused, daily limit reached — resumes tomorrow" : {
       "extractionState" : "manual",
       "localizations" : {
