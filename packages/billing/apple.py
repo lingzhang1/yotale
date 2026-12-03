@@ -247,7 +247,7 @@ class AppleBilling:
         if t.app_account_token is None:
             raise MissingAccountToken("purchase carries no appAccountToken")
         if t.app_account_token != token:
-            raise AccountTokenMismatch("transaction belongs to a different YoTale account")
+            self._adopt_orphan(uid, t)       # raises unless no live account in this environment owns the subscription
         try:
             self.ledger.index_apple_token(uid, token)
             self.ledger.bind_apple_transaction(t.original_transaction_id, uid)
@@ -261,6 +261,31 @@ class AppleBilling:
             event_ts=t.signed_s, orig_txn=t.original_transaction_id, store_env=t.environment)
         log.info("billing_apple_txn", extra={"result": "applied", "env": t.environment})
         return {"result": "applied", "entitlement": self.ledger.entitlement_view(uid)}
+
+    def _adopt_orphan(self, uid: str, t: Txn) -> None:
+        """A subscription whose appAccountToken is not this account's. It is moved to this account ONLY when nobody here owns
+        it: neither the token nor the original transaction is bound to another account. That happens after the buyer deleted
+        their account (deletion removes both bindings) or when the purchase was made in another environment's build (dev and
+        beta share the bundle id, so their Sandbox subscriptions show up in prod TestFlight). Without this the Apple ID is stuck:
+        StoreKit will not sell a second subscription in the group, and the app cannot switch Apple IDs.
+
+        Once adopted, the foreign token is indexed to this account, so renewals and notifications carrying it resolve here."""
+        foreign = t.app_account_token or ""
+        tok_owner = self.ledger.uid_for_apple_token(foreign)
+        if tok_owner is not None and tok_owner != uid:
+            raise AccountTokenMismatch("transaction belongs to a different YoTale account")
+        txn_owner = self.ledger.apple_txn_owner(t.original_transaction_id)
+        if txn_owner is not None and txn_owner != uid:
+            raise TransactionBound("transaction is bound to another account")
+        if tok_owner == uid:
+            return                           # adopted earlier (a renewal or a replay)
+        if not self._is_live(t):
+            raise AccountTokenMismatch("expired transaction of another YoTale account")   # nothing to adopt; never write
+        try:
+            self.ledger.index_apple_token(uid, foreign)
+        except TransactionBoundElsewhere as e:   # another account adopted it first (race)
+            raise AccountTokenMismatch("transaction belongs to a different YoTale account") from e
+        log.info("billing_apple_adopt", extra={"env": t.environment})
 
     # ---- App Store Server Notifications V2 --------------------------------------------------------------------
     def handle_notification(self, signed_payload: str) -> dict:

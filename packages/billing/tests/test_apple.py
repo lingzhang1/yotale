@@ -124,6 +124,53 @@ def test_wrong_account_token_is_rejected(world):
     assert not_plus(world, "u1")
 
 
+ORPHAN = "6f1c2b3a-0000-4000-8000-00000000dead"     # a token no account in this environment owns
+
+
+def test_orphan_subscription_is_adopted_by_the_signed_in_account(world):
+    # The buyer's account was deleted (both bindings gone), or the purchase came from a dev/beta build on the same Apple ID.
+    world.token("u1")
+    out = world.svc.submit_transaction("u1", world.sign(txn(ORPHAN)))
+    assert out["result"] == "applied" and out["entitlement"]["plan"] == "plus"
+    assert world.ledger.uid_for_apple_token(ORPHAN) == "u1"
+    assert world.ledger.apple_txn_owner("1000") == "u1"
+
+
+def test_adopted_subscription_renews_and_notifies_into_the_adopter(world):
+    world.token("u1")
+    world.svc.submit_transaction("u1", world.sign(txn(ORPHAN)))
+    out = world.svc.submit_transaction("u1", world.sign(txn(ORPHAN, tid="1001", start=T0 + MONTH, signed=T0 + MONTH)))
+    assert out["result"] == "applied"
+    r = world.svc.handle_notification(world.note("DID_RENEW", txn(ORPHAN, tid="1002", start=T0 + 2 * MONTH,
+                                                                  signed=T0 + 2 * MONTH), signed=T0 + 2 * MONTH))
+    assert r["outcome"] == "applied_active"
+
+
+def test_an_adopted_subscription_cannot_be_adopted_again_by_a_second_account(world):
+    world.token("u1")
+    world.token("u2")
+    s = world.sign(txn(ORPHAN))
+    world.svc.submit_transaction("u1", s)
+    with pytest.raises(AccountTokenMismatch):
+        world.svc.submit_transaction("u2", s)
+    assert not_plus(world, "u2")
+
+
+def test_orphan_token_whose_transaction_is_bound_elsewhere_is_refused(world):
+    world.token("u1")
+    world.ledger.bind_apple_transaction("1000", "u9")
+    with pytest.raises(TransactionBound):
+        world.svc.submit_transaction("u1", world.sign(txn(ORPHAN)))
+    assert not_plus(world, "u1") and world.ledger.uid_for_apple_token(ORPHAN) is None
+
+
+def test_expired_orphan_is_refused_and_writes_nothing(world):
+    world.token("u1")
+    with pytest.raises(AccountTokenMismatch):
+        world.svc.submit_transaction("u1", world.sign(txn(ORPHAN, end=T0 - 1)))
+    assert world.ledger.uid_for_apple_token(ORPHAN) is None and world.ledger.apple_txn_owner("1000") is None
+
+
 def test_missing_account_token_is_rejected(world):
     world.token("u1")
     with pytest.raises(MissingAccountToken):

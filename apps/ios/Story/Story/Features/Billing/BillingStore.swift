@@ -190,11 +190,15 @@ final class BillingStore {
             notice = .unavailable
             return
         }
-        // This Apple ID already has an active Plus subscription bought under ANOTHER YoTale account: StoreKit would not sell a
-        // second one, it hands back that subscription, and the server refuses it for this account. Say so instead of
-        // flashing "Confirming" and a generic failure.
-        if let owner = await purchases.activePlusAccountToken(), owner != token {
-            notice = .ownedByAnotherAccount
+        // This Apple ID already has an active Plus subscription bought under ANOTHER YoTale account token: StoreKit would not
+        // sell a second one. Hand that subscription to the server instead. The server moves it to this account when no account
+        // owns it any more (the buyer deleted their account, or it came from a dev/beta build); otherwise it refuses it and the
+        // screen explains what to do (prod TestFlight 2026-12-03: the user was stuck with no way to switch Apple IDs).
+        if let active = await purchases.activePlus(), let owner = active.token, owner != token {
+            foreignJWS.remove(active.jws)          // a tap always asks the server again: the owner may have been deleted since
+            if await forward(jws: active.jws) == .accepted {
+                notice = isPlus ? .restored : .notActive
+            }                                      // a refusal already set its notice (ownedByAnotherAccount, failed, ...)
             return
         }
 

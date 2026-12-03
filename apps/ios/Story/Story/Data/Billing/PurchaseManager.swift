@@ -85,10 +85,15 @@ final class PurchaseManager {
     /// A different token than the signed-in account's means the subscription belongs to another YoTale account: a purchase
     /// would only hand back that subscription, which the server correctly refuses (dev 2026-11-22, 403 token mismatch).
     func activePlusAccountToken() async -> UUID? {
+        await activePlus()?.token
+    }
+
+    /// This Apple ID's ACTIVE Plus subscription (its appAccountToken and signed JWS), if StoreKit has one.
+    func activePlus() async -> (token: UUID?, jws: String)? {
         for await result in Transaction.currentEntitlements {
             guard case .verified(let txn) = result, txn.productID == Self.plusProductID, txn.revocationDate == nil else { continue }
             if let exp = txn.expirationDate, exp < Date() { continue }
-            return txn.appAccountToken
+            return (txn.appAccountToken, result.jwsRepresentation)
         }
         return nil
     }

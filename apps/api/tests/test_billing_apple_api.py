@@ -97,6 +97,13 @@ def test_other_accounts_purchase_and_foreign_binding(rig):
     assert rig.ledger.get_entitlement("story-u2") is None or rig.ledger.get_entitlement("story-u2").plan != "plus"
 
 
+def test_orphan_subscription_is_moved_to_the_signed_in_account(rig):
+    # A deleted account's (or another environment's) subscription on this Apple ID: nobody here owns it.
+    rig.token("u1")
+    r = post_txn(rig, "u1", rig.txn("6f1c2b3a-0000-4000-8000-00000000dead"))
+    assert r.status_code == 200 and r.json()["entitlement"]["plan"] == "plus"
+
+
 def test_missing_app_account_token_is_rejected(rig):
     rig.token("u1")
     r = post_txn(rig, "u1", rig.txn(None))

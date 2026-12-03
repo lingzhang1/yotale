@@ -569,13 +569,13 @@
         }
       }
     },
-    "This Apple ID's YoTale Plus subscription belongs to a different YoTale account. Sign in to that account to use it, or subscribe with a different Apple ID." : {
+    "This Apple ID's YoTale Plus is linked to another YoTale account. Sign in to that account to use it. Or cancel it in Manage Subscription, and subscribe here after it ends." : {
       "extractionState" : "manual",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这个 Apple ID 的 YoTale Plus 订阅属于另一个 YoTale 账户。请登录那个账户使用，或用另一个 Apple ID 订阅。"
+            "value" : "这个 Apple ID 的 YoTale Plus 关联在另一个 YoTale 账户上。请登录那个账户使用。或在“管理订阅”中取消，等它结束后再在这里订阅。"
           }
         }
       }
@@ -7808,6 +7808,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "登录后即可使用 AI 功能"
+          }
+        }
+      }
+    },
+    "Sign in with another account" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录另一个账户"
           }
         }
       }
