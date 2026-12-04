@@ -1,4 +1,5 @@
 import UIKit
+import os
 
 // ScreenAwake — the ONE owner of `UIApplication.isIdleTimerDisabled`.
 //
@@ -11,23 +12,44 @@ import UIKit
 // timer is disabled exactly while at least one claim exists AND the app is in the foreground: on background
 // the claims are kept but suspended (the display is never held awake in the background), and they apply again
 // on foreground return. Nothing here grants background execution.
+//
+// SELF-HEALING (2026-12-03): the owner's phone auto-locked mid-create while both Create claims were held. This
+// type used to write the flag only when its OWN cached value changed, so if anything else cleared the real flag
+// (system frameworks may reset it, e.g. around media playback or app activation), the cache still said "held" and
+// nothing ever wrote it back. Now every decision compares against the REAL flag (`read`), the claim is
+// re-asserted on every activation and every `reassertInterval` while a claim exists, and an external reset is
+// logged (`screen-awake` category) so the cause is visible in Console.
 @MainActor
 final class ScreenAwake {
     static let shared = ScreenAwake(apply: { UIApplication.shared.isIdleTimerDisabled = $0 },
+                                    read: { UIApplication.shared.isIdleTimerDisabled },
                                     appIsActive: UIApplication.shared.applicationState != .background,
                                     observeLifecycle: true)
 
+    /// How often a held claim re-checks the real flag (only on the shared, lifecycle-observing instance).
+    nonisolated static let reassertInterval: TimeInterval = 10
+
     private let apply: (Bool) -> Void
+    /// Reads the REAL flag. nil (tests) = trust the last written value.
+    private let read: (() -> Bool)?
     private var claims = Set<String>()
     private var appIsActive: Bool
     /// What was last written. iOS starts with auto-lock ON (false), so nothing is written until a change.
     private var applied = false
     private var observers: [NSObjectProtocol] = []
+    private let periodicReassert: Bool
+    private var reassertTask: Task<Void, Never>?
+    /// How many times the real flag was found cleared while a claim was held (diagnostics + tests).
+    private(set) var externalResetCount = 0
+    nonisolated private static let log = Logger(subsystem: "ai.yotale.story", category: "screen-awake")
 
-    /// `apply` sets the real idle-timer flag; tests inject a recorder.
-    init(apply: @escaping (Bool) -> Void, appIsActive: Bool = true, observeLifecycle: Bool = false) {
+    /// `apply` sets the real idle-timer flag; `read` reads it back. Tests inject recorders.
+    init(apply: @escaping (Bool) -> Void, read: (() -> Bool)? = nil, appIsActive: Bool = true,
+         observeLifecycle: Bool = false) {
         self.apply = apply
+        self.read = read
         self.appIsActive = appIsActive
+        self.periodicReassert = observeLifecycle
         if observeLifecycle {
             let nc = NotificationCenter.default
             observers.append(nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil,
@@ -37,6 +59,16 @@ final class ScreenAwake {
             observers.append(nc.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil,
                                             queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.setAppActive(true) }
+            })
+            // Activation without a background trip (a call, Siri, Control Center, a system sheet) can also
+            // leave the flag reset: re-check it every time the app becomes active.
+            observers.append(nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil,
+                                            queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.appIsActive = true
+                    self.reassert()
+                }
             })
         }
     }
@@ -64,11 +96,37 @@ final class ScreenAwake {
         update()
     }
 
+    /// Re-check the REAL flag against what the claims want, and write it back if something else changed it.
+    func reassert() {
+        update()
+    }
+
     private func update() {
         let want = appIsActive && !claims.isEmpty
-        guard applied != want else { return }
+        let actual = read?() ?? applied
+        if applied == want && actual == want { schedulePeriodicReassert(); return }
+        if applied == want && actual != want {
+            externalResetCount += 1
+            Self.log.notice("idle timer flag was reset externally (want=\(want, privacy: .public) claims=\(self.claims.count, privacy: .public)) -> re-applying")
+        }
         applied = want
         apply(want)
+        schedulePeriodicReassert()
+    }
+
+    /// While a claim is held in the foreground, re-check the real flag periodically. Stops by itself once no
+    /// claim is held or the app is in the background.
+    private func schedulePeriodicReassert() {
+        guard periodicReassert else { return }
+        let needed = appIsActive && !claims.isEmpty
+        if !needed { reassertTask?.cancel(); reassertTask = nil; return }
+        guard reassertTask == nil else { return }
+        reassertTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(Self.reassertInterval * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
+            self.reassertTask = nil
+            self.update()   // reschedules itself while still needed
+        }
     }
 }
 

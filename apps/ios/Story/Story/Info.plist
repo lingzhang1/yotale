@@ -49,6 +49,8 @@
         <string>$(PRODUCT_BUNDLE_IDENTIFIER).au.import</string>
         <!-- Photo import copy phase (PhotoImportRunner.identifier), iOS 26+ continued processing. -->
         <string>$(PRODUCT_BUNDLE_IDENTIFIER).photo.import</string>
+        <!-- Story creation (CreationContinuedProcessing.identifier), iOS 26+ continued processing. -->
+        <string>$(PRODUCT_BUNDLE_IDENTIFIER).story.create</string>
     </array>
     <key>CFBundleURLTypes</key>
     <array>

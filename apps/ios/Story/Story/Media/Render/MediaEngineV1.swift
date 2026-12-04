@@ -240,6 +240,24 @@ struct BuiltComposition {
 }
 
 struct MediaEngineV1 {
+    /// How many times one render may be re-exported after the system interrupts it (app left / screen locked).
+    static let maxExportInterruptions = 3
+
+    /// True for the export failures iOS raises when it takes the GPU / media services away from a backgrounded
+    /// app: AVError.operationInterrupted (-11847, "Operation Interrupted") and AVError.mediaServicesWereReset
+    /// (-11819). Both mean "the work was cut off", not "this composition can't be exported".
+    static func isInterruption(_ error: Error?) -> Bool {
+        guard let ns = error as NSError? else { return false }
+        if ns.domain == AVFoundationErrorDomain,
+           ns.code == AVError.Code.operationInterrupted.rawValue || ns.code == AVError.Code.mediaServicesWereReset.rawValue {
+            return true
+        }
+        if let underlying = ns.userInfo[NSUnderlyingErrorKey] as? NSError, underlying !== ns {
+            return isInterruption(underlying)
+        }
+        return false
+    }
+
     /// Device-local structured diagnostic breadcrumb (P1-G0). Writes to the unified log (subsystem
     /// `ai.yotale.story`, category `diag`; dynamic text is private) — read it with Console.app or
     /// `log stream --predicate 'subsystem == "ai.yotale.story"'`. It makes NO network call, needs NO environment
@@ -787,32 +805,52 @@ extension MediaEngineV1 {
                                 totalDuration: built.totalDuration)
         tMix.end()
 
-        guard let export = AVAssetExportSession(asset: built.composition,
-                                                presetName: AVAssetExportPresetHighestQuality) else {
-            MediaEngineV1.beacon("export SESSION NIL (could not create) segs=\(built.segmentRanges.count) music=\(built.soundtrackTrack != nil) size=\(Int(built.videoComposition.renderSize.width))x\(Int(built.videoComposition.renderSize.height))")
-            throw MediaEngineError.exportFailed("could not create export session")
-        }
-        let out = RenderOutputStore.shared.newOutput()
-        export.outputURL = out.url
-        export.outputFileType = .mp4
-        export.videoComposition = built.videoComposition
-        export.audioMix = mix
-        export.shouldOptimizeForNetworkUse = true
-
-        // cancellation + progress polling
-        let poller = Task {
-            while export.status == .waiting || export.status == .exporting {
-                progress?(export.progress)
-                if shouldCancel?() == true { export.cancelExport() }
-                try? await Task.sleep(nanoseconds: 150_000_000)
+        // EXPORT with interruption recovery. iOS takes the GPU away when the app leaves the foreground or the
+        // screen locks (and on iPhone a BGContinuedProcessingTask cannot keep it), which ends the export with
+        // AVError.operationInterrupted ("Operation Interrupted"). The plan and composition are still valid, so
+        // instead of failing the whole Story we wait until the app is active again and export again from the
+        // start, up to `maxExportInterruptions` times. Any other failure is surfaced exactly as before.
+        var interruptions = 0
+        var export: AVAssetExportSession!          // always set by the first loop pass before any read
+        var out: (url: URL, relative: String)!
+        while true {
+            guard let session = AVAssetExportSession(asset: built.composition,
+                                                     presetName: AVAssetExportPresetHighestQuality) else {
+                MediaEngineV1.beacon("export SESSION NIL (could not create) segs=\(built.segmentRanges.count) music=\(built.soundtrackTrack != nil) size=\(Int(built.videoComposition.renderSize.width))x\(Int(built.videoComposition.renderSize.height))")
+                throw MediaEngineError.exportFailed("could not create export session")
             }
+            let o = RenderOutputStore.shared.newOutput()
+            export = session
+            out = (o.url, o.relative)
+            session.outputURL = o.url
+            session.outputFileType = .mp4
+            session.videoComposition = built.videoComposition
+            session.audioMix = mix
+            session.shouldOptimizeForNetworkUse = true
+
+            // cancellation + progress polling
+            let poller = Task {
+                while session.status == .waiting || session.status == .exporting {
+                    progress?(session.progress)
+                    if shouldCancel?() == true { session.cancelExport() }
+                    try? await Task.sleep(nanoseconds: 150_000_000)
+                }
+            }
+            let tExport = RenderTiming.begin("export")
+            await session.export()
+            poller.cancel()
+            tExport.end("status=\(session.status.rawValue) out_s=\(Int(built.totalDuration.seconds)) preset=\(session.presetName) attempt=\(interruptions + 1)")
+
+            guard session.status == .failed, Self.isInterruption(session.error),
+                  interruptions < Self.maxExportInterruptions, shouldCancel?() != true else { break }
+            interruptions += 1
+            try? FileManager.default.removeItem(at: o.url)
+            MediaEngineV1.beacon("export INTERRUPTED (attempt \(interruptions)) -> waiting for foreground, then re-export")
+            progress?(0)
+            await AppForegroundGate.waitUntilActive(shouldCancel: shouldCancel)
+            if shouldCancel?() == true { throw MediaEngineError.exportFailed("cancelled") }
         }
-        let tExport = RenderTiming.begin("export")
-        await export.export()
-        poller.cancel()
-        let outS = built.totalDuration.seconds
-        tExport.end("status=\(export.status.rawValue) out_s=\(Int(outS)) preset=\(export.presetName)")
-        tTotal.end("segments=\(built.segmentRanges.count)")
+        tTotal.end("segments=\(built.segmentRanges.count) interruptions=\(interruptions)")
 
         func cleanupPartial() { try? FileManager.default.removeItem(at: out.url) }
 
