@@ -457,6 +457,7 @@ final class StoryCreationCoordinator {
         partialRelativePath = nil
         lastFailure = nil
         Self.setKeepAwake(true, story.id)   // don't let the screen sleep mid-plan/render (sleep tears down the connection)
+        beginContinuedProcessing(story.id)
         recordPreparingAttempt(story: story)
         task = Task { [weak self] in
             await self?.run(story: story, outputFormat: outputFormat, targetSeconds: targetSeconds)
@@ -523,6 +524,26 @@ final class StoryCreationCoordinator {
         MediaEngineV1.beacon("create: stuck run replaced story=\(storyId.uuidString.prefix(8)) idle_min=\(idleMin)")
         cancelRequested = true
         task?.cancel()
+    }
+
+    /// When the current run started (drives the estimated pre-render progress of the system background task).
+    @ObservationIgnored private var continuedRunStartedAt = Date()
+
+    /// iOS 26+: ask the system to keep this run going if the user leaves or the phone locks
+    /// (CreationContinuedProcessing). Best-effort; never affects the run itself.
+    private func beginContinuedProcessing(_ storyId: UUID) {
+        continuedRunStartedAt = Date()
+        CreationContinuedProcessing.begin(storyId: storyId) { [weak self] in
+            guard let self else { return 0 }
+            return CreationContinuedProcessing.fraction(
+                for: self.state, elapsed: Date().timeIntervalSince(self.continuedRunStartedAt))
+        }
+    }
+
+    private func endContinuedProcessing(_ storyId: UUID) {
+        let success: Bool
+        if case .completed = state { success = true } else { success = false }
+        CreationContinuedProcessing.end(storyId: storyId, success: success)
     }
 
     /// Keep the device awake during an active Create/Revise so a screen sleep cannot suspend the app and tear
@@ -625,7 +646,7 @@ final class StoryCreationCoordinator {
     // MARK: - Pipeline
 
     private func run(story: StoryModel, outputFormat: String, targetSeconds: Double?) async {
-        defer { isCreating = false; task = nil; Self.setKeepAwake(false, story.id); Self.releaseActive(story.id, by: self) }
+        defer { isCreating = false; task = nil; Self.setKeepAwake(false, story.id); endContinuedProcessing(story.id); Self.releaseActive(story.id, by: self) }
 
         // ---- preparing: gather REAL persisted inputs; missing prerequisite -> honest failure ----
         state = .preparing
@@ -1764,6 +1785,7 @@ extension StoryCreationCoordinator {
         isCreating = true
         cancelRequested = false
         Self.setKeepAwake(true, story.id)
+        beginContinuedProcessing(story.id)
         MediaEngineV1.beacon("editplan-recover: resume op=\(row.operationType) phase=\(row.phase) "
             + "job=\(row.jobId?.prefix(8) ?? "lost-reply") music=\(music == nil ? "none" : "set")")
         task = Task { [weak self] in
@@ -1826,7 +1848,7 @@ extension StoryCreationCoordinator {
     /// Drive a resumed operation to completion. For plan_ready with a saved plan we SKIP planning entirely and
     /// render from the saved plan; otherwise we re-enter the normal run (which reuses jobId -> no re-inference).
     private func resumeRun(story: StoryModel, row: PendingOperationModel) async {
-        defer { isCreating = false; task = nil; Self.setKeepAwake(false, story.id); Self.releaseActive(story.id, by: self) }
+        defer { isCreating = false; task = nil; Self.setKeepAwake(false, story.id); endContinuedProcessing(story.id); Self.releaseActive(story.id, by: self) }
         // Fast render-resume: a saved, completed plan -> render directly (Phase 3), no poll, no re-inference.
         if row.phase == "plan_ready" || row.phase == "rendering", let json = row.planJSON,
            let data = json.data(using: .utf8),

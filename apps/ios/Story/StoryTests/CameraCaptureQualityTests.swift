@@ -112,6 +112,32 @@ final class ScreenAwakeTests: XCTestCase {
         XCTAssertEqual(writes, [true, false, true])
     }
 
+    /// Regression (prod 2026-12-03): the phone auto-locked mid-create with the Create claims held. Something
+    /// outside ScreenAwake cleared the real flag, and the cached "already applied" value kept it from ever being
+    /// written again. Re-asserting must compare with the REAL flag and write it back.
+    func testExternalResetIsDetectedAndReapplied() {
+        var real = false
+        let a = ScreenAwake(apply: { real = $0; self.writes.append($0) }, read: { real })
+        a.hold("create.view")
+        XCTAssertTrue(real)
+        real = false   // e.g. a system framework reset the flag
+        a.reassert()
+        XCTAssertTrue(real, "a held claim must win back the flag")
+        XCTAssertEqual(a.externalResetCount, 1)
+        XCTAssertEqual(writes, [true, true])
+        a.reassert()
+        XCTAssertEqual(writes, [true, true], "no write when the real flag already matches")
+    }
+
+    func testHoldReappliesWhenRealFlagWasClearedWhileCacheSaidHeld() {
+        var real = false
+        let a = ScreenAwake(apply: { real = $0 }, read: { real })
+        a.hold("camera.preview.x")
+        real = false
+        a.hold("create.coordinator.y")   // a new claim must not trust the stale cache
+        XCTAssertTrue(real)
+    }
+
     func testClaimTakenWhileBackgroundedAppliesOnlyOnForeground() {
         let a = make(active: false)
         a.hold("camera")
