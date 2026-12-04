@@ -14,7 +14,7 @@ struct PlusSubscriptionView: View {
     var denial: BillingDenial?
 
     @State private var showManage = false
-    @State private var anotherAccountAlertSeen = false
+    @State private var showSignIn = false
 
     /// The Free-starter offer (with the Subscribe button) is on screen.
     private var showsOfferInline: Bool {
@@ -56,14 +56,25 @@ struct PlusSubscriptionView: View {
                 await billing.refresh()
             }
             .manageSubscriptionsSheet(isPresented: $showManage)
-            .alert("YoTale Plus", isPresented: Binding(
-                get: { billing.notice == .ownedByAnotherAccount && showsOfferInline && !anotherAccountAlertSeen },
-                set: { if !$0 && billing.notice == .ownedByAnotherAccount { anotherAccountAlertSeen = true } })) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(message(for: .ownedByAnotherAccount))
+            // No alert for ownedByAnotherAccount: the same text already shows beside Subscribe, and the alert re-opened on every
+            // tap while it was closing, which dismissed this whole sheet back to Home (prod TestFlight 2026-12-03).
+            .sheet(isPresented: $showSignIn) {
+                SignInView(auth: auth, onSignedIn: { showSignIn = false }, onCancel: { showSignIn = false })
             }
         }
+    }
+
+    /// What the user can actually do when this Apple ID's Plus belongs to another YoTale account. iOS has no in-app way to
+    /// switch Apple IDs, so the only real paths are: use the account that owns it, or cancel it and subscribe again later.
+    @ViewBuilder private var anotherAccountActions: some View {
+        Button("Sign in with another account") {
+            billing.reset()
+            auth.signOut()                 // StoryApp re-reads billing and replays StoreKit's transactions on the next sign-in
+            showSignIn = true
+        }
+        .foregroundStyle(StoryTheme.gold)
+        Button("Manage Subscription") { showManage = true }
+            .foregroundStyle(StoryTheme.gold)
     }
 
     // MARK: Free starter -> paywall
@@ -134,7 +145,6 @@ struct PlusSubscriptionView: View {
                     .foregroundStyle(StoryTheme.cream)
             }
             Button {
-                anotherAccountAlertSeen = false          // every tap explains again
                 Task { await billing.purchasePlus() }
             } label: {
                 HStack {
@@ -150,6 +160,7 @@ struct PlusSubscriptionView: View {
             if let n = billing.notice {
                 Text(message(for: n)).font(StoryTheme.body(14)).foregroundStyle(StoryTheme.cream)
                     .fixedSize(horizontal: false, vertical: true)
+                if n == .ownedByAnotherAccount { anotherAccountActions }
             }
         } footer: {
             Text("Payment is charged to your Apple ID. The subscription renews every month until you cancel it at least 24 hours before the renewal date. Manage or cancel any time in your Apple ID settings.")
@@ -251,7 +262,10 @@ struct PlusSubscriptionView: View {
 
     @ViewBuilder private var noticeSection: some View {
         if let notice = billing.notice {
-            Section { Text(message(for: notice)).font(StoryTheme.body(14)) }
+            Section {
+                Text(message(for: notice)).font(StoryTheme.body(14))
+                if notice == .ownedByAnotherAccount { anotherAccountActions }
+            }
         }
     }
 
@@ -286,7 +300,7 @@ struct PlusSubscriptionView: View {
         case .unavailable: return L10n.t("Couldn't reach the App Store or YoTale. Your purchase is safe. Please try again in a moment.")
         case .failed: return L10n.t("The purchase couldn't be completed.")
         case .notActive: return L10n.t("Your purchase was received, but your subscription is not active yet. If you were charged, tap Restore Purchases or try again in a moment.")
-        case .ownedByAnotherAccount: return L10n.t("This Apple ID's YoTale Plus subscription belongs to a different YoTale account. Sign in to that account to use it, or subscribe with a different Apple ID.")
+        case .ownedByAnotherAccount: return L10n.t("This Apple ID's YoTale Plus is linked to another YoTale account. Sign in to that account to use it. Or cancel it in Manage Subscription, and subscribe here after it ends.")
         }
     }
 }
