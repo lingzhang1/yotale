@@ -1125,8 +1125,10 @@ def create_app() -> FastAPI:
     # ========================================================================================================
     @app.get("/v1/evidence/{moment_id}", status_code=200)
     def evidence_get(moment_id: str, frame_extraction_version: str = "au_extract/2",
+                     source_sha256: str | None = None,
                      principal: Principal = Depends(require_user)):
-        out = _evidence_lookup(moment_id, frame_extraction_version, principal.story_user_id)
+        out = _evidence_lookup(moment_id, frame_extraction_version, principal.story_user_id,
+                               device_sha=source_sha256)
         # One privacy-safe line per lookup. The access log shows 200 for a hit AND a miss, so a cache hit was
         # never observable; this records which it was and why. No frames, URLs or user content; the Moment id is
         # the same opaque UUID already in the request path.
@@ -1137,7 +1139,8 @@ def create_app() -> FastAPI:
             "frame_extraction_version": frame_extraction_version})
         return out
 
-    def _evidence_lookup(moment_id: str, frame_extraction_version: str, owner: str) -> dict:
+    def _evidence_lookup(moment_id: str, frame_extraction_version: str, owner: str,
+                         device_sha: str | None = None) -> dict:
         store = _evidence_store()
         manifest = store.get_manifest(owner=owner, moment_id=moment_id)
         if manifest is None:
@@ -1156,11 +1159,21 @@ def create_app() -> FastAPI:
                          if _evidence.canonical_moment_id(r.get("source_moment_id") or "") == want_mid
                          and r.get("state") == _media.STATE_CLOUD_VERIFIED
                          and r.get("media_kind", "moment") == _media.MEDIA_KIND_MOMENT), None)
-        if verified is None:
-            return {"available": False, "reason": "source_not_verified"}   # upload not done yet -> fallback
-        if verified.get("content_sha256") != manifest.get("content_sha256"):
+        if verified is not None:
+            source_sha = verified.get("content_sha256")
+        else:
+            # NOT BACKED UP YET: the package is already scoped to this account (get_manifest(owner=...)), so the
+            # backup check only proves the frames still describe the CURRENT file. A device that still holds the
+            # original can prove that itself: it sends the full-file sha256 of its local copy, and the package
+            # is usable only when that equals the sha the frames were extracted from. A changed/replaced clip,
+            # or no device sha, stays a miss exactly as before.
+            claimed = (device_sha or "").strip().lower()
+            if not claimed:
+                return {"available": False, "reason": "source_not_verified"}   # upload not done yet -> fallback
+            source_sha = claimed
+        if source_sha != manifest.get("content_sha256"):
             return {"available": False, "reason": "sha_mismatch"}          # replaced/changed source -> fallback
-        if not store.is_valid_for_source(manifest, content_sha256=verified["content_sha256"],
+        if not store.is_valid_for_source(manifest, content_sha256=source_sha,
                                          frame_extraction_version=frame_extraction_version):
             return {"available": False, "reason": "extractor_version_mismatch"}
 

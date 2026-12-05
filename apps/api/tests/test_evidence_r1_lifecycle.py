@@ -241,6 +241,37 @@ def test_no_upload_never_usable(ctx):
     assert r["available"] is False and r["reason"] == "source_not_verified"
 
 
+# ---- not backed up yet, but the device proves it still holds the same file -> HIT -----------------
+def test_no_upload_device_sha_match_is_hit(ctx):
+    client, s3, media, evid = ctx
+    assert _au(client, "dave").status_code == 200
+    r = client.get(f"/v1/evidence/{MID}", params={"source_sha256": SRC_SHA.upper()},
+                   headers=_auth("dave")).json()
+    assert r["available"] is True and r["manifest"]["frame_count"] == 24
+
+
+def test_no_upload_device_sha_mismatch_is_miss(ctx):
+    client, s3, media, evid = ctx
+    assert _au(client, "dave").status_code == 200
+    r = client.get(f"/v1/evidence/{MID}", params={"source_sha256": "c" * 64}, headers=_auth("dave")).json()
+    assert r["available"] is False and r["reason"] == "sha_mismatch"
+
+
+def test_device_sha_never_reaches_another_account(ctx):
+    client, s3, media, evid = ctx
+    assert _au(client, "alice").status_code == 200
+    r = client.get(f"/v1/evidence/{MID}", params={"source_sha256": SRC_SHA}, headers=_auth("eve")).json()
+    assert r["available"] is False and r["reason"] == "no_package"
+
+
+def test_verified_upload_wins_over_device_sha(ctx):
+    client, s3, media, evid = ctx
+    assert _au(client, "carol", sha="a" * 64).status_code == 200
+    _upload_verified(client, media, s3, "carol", sha="b" * 64)       # the backed-up file is a different one
+    r = client.get(f"/v1/evidence/{MID}", params={"source_sha256": "a" * 64}, headers=_auth("carol")).json()
+    assert r["available"] is False and r["reason"] == "sha_mismatch"
+
+
 # ---- §8: anonymous AU -> no provisional package --------------------------------------------------
 def test_anonymous_au_persists_no_package(ctx):
     client, s3, media, evid = ctx
