@@ -746,7 +746,17 @@ final class StoryCreationCoordinator {
             // coordinator can assemble a reconciling census. Empty on a text-only (Storytelling) run.
             var sheetMissReasons: [String: SheetMissReason] = [:]
             var restoreUnavailableIds: [String] = []
-            if wantMultimodal {
+            // RESUME OF A SUBMITTED JOB: the job already exists server-side and only needs polling. Visual
+            // evidence is used for the SUBMIT payload only, so building it again here is pure waste — and for a
+            // large Story it is slow enough (one decode pass per clip) that a resumed run never reached the poll:
+            // prod 2026-12-04, a plan finished at 23:21 was never fetched because every reopen re-ran frame
+            // extraction for 118 clips and the app was left before it ended. Skip it; the rare stale-job (404)
+            // path below then fails honestly instead of resubmitting without the original evidence.
+            let resumingSubmittedJob = story.planJobId != nil
+            if resumingSubmittedJob {
+                MediaEngineV1.beacon("editplan-job: resume job=\(story.planJobId!.prefix(8)) -> skip evidence prep, poll only")
+            }
+            if wantMultimodal && !resumingSubmittedJob {
                 // P1-F: build planning-time visual evidence for EVERY eligible Moment — local OR cloud-only —
                 // through VisualEvidencePreparation (cache -> restore+extract -> truthful none), all under ONE
                 // MultimodalVisualBudget. A valid cache hit needs no source video, so an evicted original is
@@ -954,6 +964,14 @@ final class StoryCreationCoordinator {
                 final = try await pollWithStatusUpdates(jobId: activeJobId, story: story)
             } catch EditPlanJobError.badStatus(404) where reusedExistingJob {
                 if cancelRequested { return finishCancelled() }
+                if resumingSubmittedJob && wantMultimodal {
+                    // Evidence was skipped for this resume, so a resubmit would plan text-only under the SAME
+                    // operation id. End this attempt instead; Try again starts a fresh, fully prepared one.
+                    MediaEngineV1.beacon("editplan-job: reused job \(activeJobId.prefix(8)) is GONE (404) on resume -> end attempt")
+                    story.planJobId = nil; story.planJobStatus = nil; story.planOperationId = nil
+                    abandonPendingOperations(storyId: story.id)
+                    return finishFailed(.planUnavailable)
+                }
                 MediaEngineV1.beacon("editplan-job: reused job \(activeJobId.prefix(8)) is GONE (404) -> resubmitting fresh for op=\(opId.prefix(8))")
                 story.planJobId = nil; story.planJobStatus = nil; try? context.save()
                 do {
@@ -1632,6 +1650,22 @@ extension StoryCreationCoordinator {
     private static func encodeStoredJSON(_ v: JSONValue?) -> String? {
         guard let v, let d = try? JSONEncoder().encode(v) else { return nil }
         return String(data: d, encoding: .utf8)
+    }
+
+    /// The user stopped a background (recovered) attempt from the Story screen. Tells the server to cancel the
+    /// job if one exists (no further model time), drops the recoverable rows so no foreground pass resumes it
+    /// again, and clears the Story's in-flight handles so the next create mints a fresh operation instead of
+    /// reusing this job. Existing versions are untouched.
+    func cancelPendingOperation(story: StoryModel) {
+        let desc = FetchDescriptor<PendingOperationModel>(predicate: #Predicate { $0.storyId == story.id })
+        let jobIds = ((try? context.fetch(desc)) ?? []).filter(\.isRecoverable).compactMap(\.jobId)
+        for jid in Set(jobIds + [story.planJobId].compactMap { $0 }) {
+            Task { await jobClient.cancel(jobId: jid) }
+        }
+        abandonPendingOperations(storyId: story.id)
+        story.planOperationId = nil; story.planJobId = nil; story.planJobStatus = nil
+        try? context.save()
+        MediaEngineV1.beacon("editplan-recover: user cancelled background attempt story=\(story.id.uuidString.prefix(8))")
     }
 
     /// Mark every recoverable pending op for a Story as abandoned (user deliberately started a new operation).
