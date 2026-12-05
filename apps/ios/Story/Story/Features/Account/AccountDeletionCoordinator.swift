@@ -5,7 +5,7 @@ import SwiftUI
 /// (design 7.5). Beta added with the beta rollout (2026-11-23); production stays a separate decision.
 /// The lock screen, wipe and other-device handling run in every build, so a build never strands a request.
 enum AccountDeletionAvailability {
-    static let environments: Set<StoryEnvironmentKind> = [.development, .beta]
+    static let environments: Set<StoryEnvironmentKind> = [.development, .beta, .production]
     static var offered: Bool { environments.contains(StoryEnvironment.current.kind) }
 }
 
