@@ -1657,7 +1657,9 @@ extension StoryCreationCoordinator {
     /// again, and clears the Story's in-flight handles so the next create mints a fresh operation instead of
     /// reusing this job. Existing versions are untouched.
     func cancelPendingOperation(story: StoryModel) {
-        let desc = FetchDescriptor<PendingOperationModel>(predicate: #Predicate { $0.storyId == story.id })
+        // #Predicate can only capture plain values, not a key path on another model: copy the id first.
+        let storyId = story.id
+        let desc = FetchDescriptor<PendingOperationModel>(predicate: #Predicate { $0.storyId == storyId })
         let jobIds = ((try? context.fetch(desc)) ?? []).filter(\.isRecoverable).compactMap(\.jobId)
         for jid in Set(jobIds + [story.planJobId].compactMap { $0 }) {
             Task { await jobClient.cancel(jobId: jid) }
