@@ -81,12 +81,16 @@ struct AUEvidenceService {
 
     /// Resolve the account-authorized evidence manifest for a Moment, or a miss. `frameExtractionVersion` is
     /// sent so the SERVER rejects a package whose pixels came from a different extractor policy.
+    /// `sourceSha256`: full-file sha256 of the device's LOCAL copy of the clip. Lets a not-yet-backed-up Moment
+    /// reuse its AU frames when the file is unchanged (the server matches it to the sha the frames came from).
     func fetchManifest(momentId: UUID,
-                       frameExtractionVersion: String = MomentFrameExtractor.extractionPolicy)
+                       frameExtractionVersion: String = MomentFrameExtractor.extractionPolicy,
+                       sourceSha256: String? = nil)
         async throws -> (manifest: EvidenceManifestDTO, download: EvidenceDownloadDTO) {
         var comps = URLComponents(url: baseURL.appendingPathComponent("v1/evidence/\(momentId.uuidString.lowercased())"),
                                   resolvingAgainstBaseURL: false)!
         comps.queryItems = [URLQueryItem(name: "frame_extraction_version", value: frameExtractionVersion)]
+        if let sourceSha256 { comps.queryItems?.append(URLQueryItem(name: "source_sha256", value: sourceSha256)) }
         var req = URLRequest(url: comps.url!)
         StoryBackend.authorize(&req)
         let data: Data; let resp: URLResponse

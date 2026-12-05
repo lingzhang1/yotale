@@ -788,7 +788,12 @@ final class StoryCreationCoordinator {
                     },
                     fetchCachedFrames: { ref in
                         if let f = self.evidenceFetchOverride { return await f(ref) }
-                        return await AUEvidenceCacheHit.fetchFrames(momentId: ref.momentId)
+                        // A not-backed-up clip can still reuse its AU frames when its local file is unchanged.
+                        let local = localMediaById[ref.momentId].flatMap { md in
+                            MediaStore.shared.fileExists(relativePath: md.relativePath)
+                                ? MediaStore.shared.absoluteURL(for: md.relativePath) : nil
+                        }
+                        return await AUEvidenceCacheHit.fetchFrames(momentId: ref.momentId, localSourceURL: local)
                     },
                     restoreSources: { ids in
                         if let r = self.sourceRestoreOverride { return await r(ids) }

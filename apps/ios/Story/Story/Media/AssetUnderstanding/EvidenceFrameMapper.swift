@@ -376,14 +376,28 @@ enum AUEvidenceCacheHit {
     /// and unpack the ORIGINAL accepted AU frames, in time order. Returns nil on ANY miss/validation/transport
     /// failure so the caller falls back to restore + extract. Selection happens in the shared ranking, and the
     /// sheet is built under the shared payload budget — a cache hit has no exemption. Needs no local video.
-    static func fetchFrames(momentId: UUID,
+    ///
+    /// `localSourceURL`: the clip's original on this device, if present. When the server answers
+    /// `source_not_verified` (the clip is not backed up yet), the local file's sha256 is sent once more so the
+    /// AU frames can still be reused when the file is unchanged, instead of re-extracting them on device.
+    static func fetchFrames(momentId: UUID, localSourceURL: URL? = nil,
                             service: AUEvidenceService = AUEvidenceService()) async -> [AUExtractedFrame]? {
         let t0 = CFAbsoluteTimeGetCurrent()
         var tManifest = t0, tDownload = t0
         var bytes = 0
+        var viaDeviceSha = false
         func ms(_ a: CFAbsoluteTime, _ b: CFAbsoluteTime) -> Int { Int((b - a) * 1000) }
         do {
-            let (manifest, download) = try await service.fetchManifest(momentId: momentId)
+            let (manifest, download): (EvidenceManifestDTO, EvidenceDownloadDTO)
+            do {
+                (manifest, download) = try await service.fetchManifest(momentId: momentId)
+            } catch AUEvidenceError.miss(let reason) where reason == "source_not_verified" {
+                guard let url = localSourceURL, let sha = await LocalSourceHashCache.shared.sha256(of: url) else {
+                    throw AUEvidenceError.miss("source_not_verified")
+                }
+                viaDeviceSha = true
+                (manifest, download) = try await service.fetchManifest(momentId: momentId, sourceSha256: sha)
+            }
             tManifest = CFAbsoluteTimeGetCurrent()
             let packed = try await service.downloadPacked(download, manifest: manifest)
             tDownload = CFAbsoluteTimeGetCurrent()
@@ -392,7 +406,7 @@ enum AUEvidenceCacheHit {
             let tEnd = CFAbsoluteTimeGetCurrent()
             // Per-Moment timings (counts/bytes/ms only; no id). Runs off the main actor.
             RenderTiming.emit(stage: "evidence_fetch_one", ms: ms(t0, tEnd),
-                              detail: "hit=true manifest_ms=\(ms(t0, tManifest)) download_ms=\(ms(tManifest, tDownload)) unpack_ms=\(ms(tDownload, tEnd)) bytes=\(bytes) frames=\(frames.count)")
+                              detail: "hit=true device_sha=\(viaDeviceSha) manifest_ms=\(ms(t0, tManifest)) download_ms=\(ms(tManifest, tDownload)) unpack_ms=\(ms(tDownload, tEnd)) bytes=\(bytes) frames=\(frames.count)")
             return frames.isEmpty ? nil : frames.sorted { $0.tMs < $1.tMs }
         } catch {
             RenderTiming.emit(stage: "evidence_fetch_one", ms: ms(t0, CFAbsoluteTimeGetCurrent()),
