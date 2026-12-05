@@ -411,13 +411,23 @@ struct StoryResultView: View {
                 }
                 Text("Your current video is still available. You can leave and come back.")
                     .font(StoryTheme.body(12)).foregroundStyle(StoryTheme.cream.opacity(0.55))
+                Button {
+                    PendingOperationRecovery.cancel(storyId: story.id, story: story, context: context)
+                    pendingInFlight = false; generationPhase = nil; generationFailed = nil
+                } label: {
+                    Text("Cancel").font(StoryTheme.body(13, .semibold))
+                        .foregroundStyle(StoryTheme.cream.opacity(0.8))
+                        .padding(.top, 2)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Cancel creating the new version")
             }
             .padding(14)
             .background(StoryTheme.surfaceAlt).clipShape(RoundedRectangle(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(StoryTheme.gold.opacity(0.25), lineWidth: 1))
             .padding(.horizontal, StoryTheme.screenPadding).padding(.top, 10)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("Creating a new version. \(stageLabel(generationPhase)) Your current video is still available.")
+            // .contain (not .combine) so the Cancel button stays its own VoiceOver element.
+            .accessibilityElement(children: .contain)
         }
     }
 

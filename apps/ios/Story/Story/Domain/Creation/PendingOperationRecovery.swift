@@ -58,6 +58,13 @@ final class PendingOperationRecovery {
         }
     }
 
+    /// Stop the background attempt for one Story (the banner's Cancel). Cancels a running resume, then ends the
+    /// attempt for good: server job cancelled, pending rows removed, Story handles cleared.
+    static func cancel(storyId: UUID, story: StoryModel, context: ModelContext) {
+        if let running = retained[storyId] { running.cancel() }
+        StoryCreationCoordinator(planner: EditPlannerService(), context: context).cancelPendingOperation(story: story)
+    }
+
     /// Resume the recoverable operation for one Story. Safe to call repeatedly — the in-flight guard makes a
     /// second call a no-op until the first resume finishes. Refuses a Story not owned by the active account.
     func resume(storyId: UUID) {

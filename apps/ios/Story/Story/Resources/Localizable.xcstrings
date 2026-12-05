@@ -2724,6 +2724,17 @@
         }
       }
     },
+    "Cancel creating the new version" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消制作新版本"
+          }
+        }
+      }
+    },
     "Cancel move of Moment %lld" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -800,6 +800,53 @@ final class StoryCreationCoordinatorTests: XCTestCase {
         XCTAssertEqual(s.generatedOutputs.count, 1)
     }
 
+    /// Prod 2026-12-04: a visual-first resume of an ALREADY SUBMITTED job re-ran frame preparation for every
+    /// clip before polling, so a finished plan was never fetched. Resume must poll only: no evidence work, no
+    /// sheets, no submit.
+    func test_recovery_visualFirstResume_skipsEvidencePrep_pollsOnly() async throws {
+        let s = newStory()
+        s.editingApproachExplicit = EditingApproach.visualFirst.rawValue
+        let m1 = momentWithFile(s, rel: "media/rec-vf-1.mov", dur: 8); completeAU(m1, useful: [(0, 5)])
+        let plan = validPlan([m1])
+        let op = PendingOperationModel(storyId: s.id, operationId: "op-vf", jobId: "job-vf",
+                                       operationType: "original", phase: "planning",
+                                       jobStatus: "running", outputFormat: "vertical")
+        ctx.insert(op); try ctx.save()
+        s.planOperationId = "op-vf"; s.planJobId = "job-vf"; try ctx.save()
+        var evidenceCalls = 0
+        let jobClient = FakeJobClient(.ok(plan))
+        let coord = StoryCreationCoordinator(planner: FakePlanner(behavior: .ok(plan)),
+                                             renderer: FakeRenderer(.ok(okResult())), context: ctx,
+                                             jobClient: jobClient,
+                                             evidenceFetch: { _ in evidenceCalls += 1; return nil },
+                                             sourceRestore: { _ in evidenceCalls += 1; return ([:], []) })
+        XCTAssertTrue(coord.resumePendingOperation(for: s))
+        await awaitSettled(coord)
+        guard case .completed = coord.state else { return XCTFail("expected .completed, got \(coord.state)") }
+        XCTAssertEqual(evidenceCalls, 0, "a resume of a submitted job must not prepare visual evidence again")
+        XCTAssertEqual(jobClient.submitCount, 0)
+        XCTAssertEqual(jobClient.polledJobIds.first, "job-vf")
+    }
+
+    /// The Story banner's Cancel ends a background attempt for good: rows gone (no foreground pass resumes it)
+    /// and the Story's job handles cleared (the next create cannot reuse the cancelled job).
+    func test_cancelPendingOperation_dropsRowsAndHandles() async throws {
+        let s = newStory()
+        let op = PendingOperationModel(storyId: s.id, operationId: "op-c", jobId: "job-c",
+                                       operationType: "another_version", phase: "planning",
+                                       jobStatus: "running", outputFormat: "vertical")
+        ctx.insert(op); try ctx.save()
+        s.planOperationId = "op-c"; s.planJobId = "job-c"; s.planJobStatus = "running"; try ctx.save()
+        let coord = StoryCreationCoordinator(planner: FakePlanner(behavior: .fail(.unavailable)),
+                                             renderer: FakeRenderer(.ok(okResult())), context: ctx,
+                                             jobClient: FakeJobClient(.failUnavailable))
+        XCTAssertTrue(coord.hasRecoverablePendingOperation(storyId: s.id))
+        coord.cancelPendingOperation(story: s)
+        XCTAssertFalse(coord.hasRecoverablePendingOperation(storyId: s.id))
+        XCTAssertNil(s.planJobId)
+        XCTAssertNil(s.planOperationId)
+    }
+
     /// LOST REPLY (dev 2026-11-12): the POST reached the server but its 202 never reached the phone, so the row
     /// was left at "submitting" with NO job id. Reopening must re-send the cached bytes (same operation id ->
     /// the SAME server job), adopt the job id and poll it — never a fresh inference — and drop the cached bytes.
